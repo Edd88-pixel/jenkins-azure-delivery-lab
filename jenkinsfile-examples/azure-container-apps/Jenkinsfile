@@ -1,0 +1,112 @@
+pipeline {
+  agent { label 'docker' }
+
+  parameters {
+    booleanParam(name: 'RUN_AZURE_PLAN', defaultValue: false, description: 'Create an authenticated Azure Terraform plan')
+    booleanParam(name: 'DEPLOY_TO_AZURE', defaultValue: false, description: 'Allow a manually approved deployment from main')
+  }
+
+  environment {
+    IMAGE_NAME = "azure-container-apps-lab:${BUILD_NUMBER}"
+    TF_IN_AUTOMATION = 'true'
+  }
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+    timeout(time: 30, unit: 'MINUTES')
+  }
+
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+
+    stage('Test application') {
+      steps {
+        dir('jenkinsfile-examples/azure-container-apps/app') {
+          sh 'npm ci'
+          sh 'npm test'
+        }
+      }
+    }
+
+    stage('Validate Terraform') {
+      steps {
+        dir('jenkinsfile-examples/azure-container-apps/terraform') {
+          sh 'terraform fmt -check -recursive'
+          sh 'terraform init -backend=false'
+          sh 'terraform validate'
+        }
+      }
+    }
+
+    stage('Build image') {
+      steps {
+        dir('jenkinsfile-examples/azure-container-apps') {
+          sh 'docker build --pull -t "$IMAGE_NAME" app'
+        }
+      }
+    }
+
+    stage('SBOM and vulnerability scan') {
+      steps {
+        dir('jenkinsfile-examples/azure-container-apps') {
+          sh 'syft "$IMAGE_NAME" -o cyclonedx-json=sbom.cdx.json'
+          sh 'trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$IMAGE_NAME"'
+        }
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'jenkinsfile-examples/azure-container-apps/sbom.cdx.json', allowEmptyArchive: true
+        }
+      }
+    }
+
+    stage('Azure plan') {
+      when { expression { params.RUN_AZURE_PLAN } }
+      environment {
+        AZURE_CREDENTIALS = credentials('azure-service-principal')
+      }
+      steps {
+        dir('jenkinsfile-examples/azure-container-apps/terraform') {
+          sh '''
+            az login --service-principal \
+              --username "$AZURE_CREDENTIALS_USR" \
+              --password "$AZURE_CREDENTIALS_PSW" \
+              --tenant "$ARM_TENANT_ID" >/dev/null
+            terraform plan -out=deployment.tfplan
+          '''
+        }
+      }
+    }
+
+    stage('Deploy to Azure') {
+      when {
+        allOf {
+          branch 'main'
+          expression { params.DEPLOY_TO_AZURE && params.RUN_AZURE_PLAN }
+        }
+      }
+      input {
+        message 'Apply the reviewed Terraform plan to Azure?'
+        ok 'Deploy'
+      }
+      environment {
+        AZURE_CREDENTIALS = credentials('azure-service-principal')
+      }
+      steps {
+        dir('jenkinsfile-examples/azure-container-apps/terraform') {
+          sh 'terraform apply -auto-approve deployment.tfplan'
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      sh 'docker image rm "$IMAGE_NAME" || true'
+      deleteDir()
+    }
+  }
+}

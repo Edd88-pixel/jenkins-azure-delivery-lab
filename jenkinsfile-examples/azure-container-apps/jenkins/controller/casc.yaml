@@ -1,0 +1,38 @@
+jenkins:
+  systemMessage: "Jenkins Azure delivery lab - configuration managed as code"
+  numExecutors: 0
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  nodes:
+    - permanent:
+        name: "docker-agent"
+        labelString: "docker"
+        remoteFS: "/home/jenkins/agent"
+        launcher:
+          inbound:
+            webSocket: true
+
+jobs:
+  - script: >
+      pipelineJob('azure-container-apps-lab') {
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('https://github.com/Edd88-pixel/jenkins-azure-delivery-lab.git')
+                }
+                branch('*/main')
+              }
+            }
+            scriptPath('jenkinsfile-examples/azure-container-apps/Jenkinsfile')
+          }
+        }
+      }
