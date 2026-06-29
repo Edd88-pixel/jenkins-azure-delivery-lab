@@ -20,7 +20,8 @@ services:
     environment:
       JENKINS_URL: http://controller:8080
       JENKINS_AGENT_NAME: docker-agent
-      JENKINS_SECRET: replace-after-controller-starts
+      JENKINS_ADMIN_ID: admin
+      JENKINS_ADMIN_PASSWORD: local-development-only
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 

@@ -15,4 +15,8 @@ RUN apt-get update \
       | sh -s -- -b /usr/local/bin v0.59.1 \
     && rm -rf /var/lib/apt/lists/*
 
+COPY --chown=jenkins:jenkins entrypoint.sh /usr/local/bin/lab-agent
+RUN chmod +x /usr/local/bin/lab-agent
+
 USER jenkins
+ENTRYPOINT ["/usr/local/bin/lab-agent"]

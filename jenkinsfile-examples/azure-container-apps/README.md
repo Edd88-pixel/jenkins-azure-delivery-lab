@@ -28,7 +28,9 @@ docker compose up --build
 
 Open `http://localhost:8080`. JCasC creates an `azure-container-apps-lab`
 pipeline pointing at this repository. Replace the placeholder repository URL
-in `controller/casc.yaml` if working from another fork.
+in `controller/casc.yaml` if working from another fork. The agent polls the
+controller until JCasC has created its node, retrieves its JNLP secret with the
+local administrator account, and then connects over WebSocket.
 
 The local credentials in `compose.yaml` are development-only. Never expose
 this controller to an untrusted network.
